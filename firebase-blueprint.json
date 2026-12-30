@@ -1,0 +1,369 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil pengguna terautentikasi dan peran hak akses RZ Bimbel",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["owner", "guru", "orang_tua", "pending"] },
+        "status": { "type": "string", "enum": ["aktif", "nonaktif"] },
+        "teacherId": { "type": "string", "maxLength": 128 },
+        "parentId": { "type": "string", "maxLength": 128 },
+        "fcmToken": { "type": "string", "maxLength": 512 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "AllowedEmail": {
+      "title": "AllowedEmail",
+      "description": "Daftar email Guru dan Orang Tua yang didaftarkan oleh Owner utama sebagai izin masuk sistem",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 5, "maxLength": 180, "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["guru", "orang_tua"] },
+        "status": { "type": "string", "enum": ["aktif", "nonaktif"] },
+        "phone": { "type": "string", "maxLength": 32 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "linkedUid": { "type": "string", "maxLength": 128 },
+        "linkedTeacherId": { "type": "string", "maxLength": 128 },
+        "linkedParentId": { "type": "string", "maxLength": 128 },
+        "accessResetCount": { "type": "number" },
+        "passwordResetRequestedAt": { "type": "string", "format": "date-time" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "role", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Data siswa RZ Bimbel beserta status aktif/nonaktif dan array UID relasi terbatas untuk penegakan query rules",
+      "type": "object",
+      "properties": {
+        "studentCode": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "grade": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "school": { "type": "string", "maxLength": 120 },
+        "birthDate": { "type": "string", "maxLength": 20 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "address": { "type": "string", "maxLength": 300 },
+        "photoUrl": { "type": "string", "maxLength": 600 },
+        "storagePath": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["aktif", "nonaktif"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "parentUids": { "type": "array" },
+        "teacherUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentCode", "fullName", "grade", "status", "parentUids", "teacherUids", "createdAt", "updatedAt"]
+    },
+    "Parent": {
+      "title": "Parent",
+      "description": "Data orang tua atau wali siswa",
+      "type": "object",
+      "properties": {
+        "parentUid": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 180 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "address": { "type": "string", "maxLength": 300 },
+        "relation": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["aktif", "nonaktif"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "status", "createdAt", "updatedAt"]
+    },
+    "Teacher": {
+      "title": "Teacher",
+      "description": "Data profil guru pengajar RZ Bimbel",
+      "type": "object",
+      "properties": {
+        "teacherUid": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 180 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "subjects": { "type": "array" },
+        "education": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["aktif", "nonaktif"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "subjects", "status", "createdAt", "updatedAt"]
+    },
+    "StudentParentLink": {
+      "title": "StudentParentLink",
+      "description": "Relasi siswa dengan orang tua",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentUid": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "parentName": { "type": "string", "maxLength": 120 },
+        "relationship": { "type": "string", "maxLength": 40 },
+        "isPrimary": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "parentId", "relationship", "isPrimary", "createdAt"]
+    },
+    "TeacherStudentLink": {
+      "title": "TeacherStudentLink",
+      "description": "Relasi penugasan guru dengan siswa binaan",
+      "type": "object",
+      "properties": {
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teacherUid": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teacherName": { "type": "string", "maxLength": 120 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["aktif", "nonaktif"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teacherId", "studentId", "subject", "status", "createdAt"]
+    },
+    "Package": {
+      "title": "Package",
+      "description": "Katalog paket bimbingan belajar",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "level": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "totalSessions": { "type": "integer" },
+        "price": { "type": "number" },
+        "durationMinutes": { "type": "integer" },
+        "description": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "enum": ["aktif", "nonaktif"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "subject", "level", "totalSessions", "price", "durationMinutes", "status", "createdAt", "updatedAt"]
+    },
+    "Enrollment": {
+      "title": "Enrollment",
+      "description": "Pendaftaran paket belajar siswa dan kuota pertemuan otomatis",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "packageId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "packageName": { "type": "string", "maxLength": 120 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "totalSessions": { "type": "integer" },
+        "usedSessions": { "type": "integer" },
+        "remainingSessions": { "type": "integer" },
+        "price": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["belum_bayar", "menunggu_konfirmasi", "lunas"] },
+        "status": { "type": "string", "enum": ["aktif", "selesai", "nonaktif"] },
+        "parentUids": { "type": "array" },
+        "teacherUids": { "type": "array" },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "studentName", "packageId", "packageName", "totalSessions", "usedSessions", "remainingSessions", "price", "paidAmount", "paymentStatus", "status", "parentUids", "teacherUids", "createdAt", "updatedAt"]
+    },
+    "Attendance": {
+      "title": "Attendance",
+      "description": "Catatan kehadiran siswa per sesi pertemuan",
+      "type": "object",
+      "properties": {
+        "enrollmentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "teacherUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teacherName": { "type": "string", "maxLength": 120 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "sessionDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "status": { "type": "string", "enum": ["hadir", "izin", "sakit", "alpa"] },
+        "topic": { "type": "string", "maxLength": 200 },
+        "notes": { "type": "string", "maxLength": 800 },
+        "deductsSession": { "type": "boolean" },
+        "parentUids": { "type": "array" },
+        "teacherUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enrollmentId", "studentId", "studentName", "teacherUid", "teacherName", "subject", "sessionDate", "status", "deductsSession", "parentUids", "teacherUids", "createdAt", "updatedAt"]
+    },
+    "Schedule": {
+      "title": "Schedule",
+      "description": "Jadwal les mingguan atau per sesi",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "teacherUid": { "type": "string", "maxLength": 128 },
+        "teacherName": { "type": "string", "maxLength": 120 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "dayOfWeek": { "type": "string", "enum": ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"] },
+        "startTime": { "type": "string", "maxLength": 10 },
+        "endTime": { "type": "string", "maxLength": 10 },
+        "room": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["aktif", "selesai", "dibatalkan"] },
+        "parentUids": { "type": "array" },
+        "teacherUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "studentName", "teacherName", "subject", "dayOfWeek", "startTime", "endTime", "status", "parentUids", "teacherUids", "createdAt", "updatedAt"]
+    },
+    "LearningReport": {
+      "title": "LearningReport",
+      "description": "Laporan evaluasi dan perkembangan belajar siswa",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "teacherUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teacherName": { "type": "string", "maxLength": 120 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "sessionDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "topic": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "score": { "type": "number" },
+        "comprehension": { "type": "string", "enum": ["sangat_baik", "baik", "perlu_bimbingan"] },
+        "strengths": { "type": "string", "maxLength": 800 },
+        "improvements": { "type": "string", "maxLength": 800 },
+        "homework": { "type": "string", "maxLength": 500 },
+        "parentUids": { "type": "array" },
+        "teacherUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "studentName", "teacherUid", "teacherName", "subject", "sessionDate", "topic", "score", "comprehension", "parentUids", "teacherUids", "createdAt", "updatedAt"]
+    },
+    "LearningMaterial": {
+      "title": "LearningMaterial",
+      "description": "Materi pembelajaran digital dan tugas",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "grade": { "type": "string", "maxLength": 40 },
+        "fileUrl": { "type": "string", "maxLength": 800 },
+        "storagePath": { "type": "string", "maxLength": 400 },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "fileSize": { "type": "number" },
+        "fileType": { "type": "string", "maxLength": 100 },
+        "uploaderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uploaderName": { "type": "string", "maxLength": 120 },
+        "visibility": { "type": "string", "enum": ["semua", "guru", "tertentu"] },
+        "parentUids": { "type": "array" },
+        "status": { "type": "string", "enum": ["aktif", "nonaktif"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subject", "uploaderUid", "uploaderName", "visibility", "parentUids", "status", "createdAt", "updatedAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Tagihan biaya paket les siswa",
+      "type": "object",
+      "properties": {
+        "invoiceNumber": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "enrollmentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "packageName": { "type": "string", "maxLength": 120 },
+        "amount": { "type": "number" },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["belum_bayar", "menunggu_konfirmasi", "lunas", "dibatalkan"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "parentUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["invoiceNumber", "enrollmentId", "studentId", "studentName", "packageName", "amount", "dueDate", "status", "parentUids", "createdAt", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Transaksi dan bukti pembayaran orang tua",
+      "type": "object",
+      "properties": {
+        "invoiceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceNumber": { "type": "string", "maxLength": 40 },
+        "enrollmentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "enum": ["transfer_bank", "qris", "tunai"] },
+        "proofUrl": { "type": "string", "maxLength": 800 },
+        "storagePath": { "type": "string", "maxLength": 400 },
+        "proofFileName": { "type": "string", "maxLength": 200 },
+        "referenceNote": { "type": "string", "maxLength": 400 },
+        "submittedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "submittedByName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["menunggu_konfirmasi", "dikonfirmasi", "ditolak"] },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
+        "confirmedByUid": { "type": "string", "maxLength": 128 },
+        "parentUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["invoiceId", "enrollmentId", "studentId", "studentName", "amount", "method", "submittedByUid", "submittedByName", "status", "parentUids", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Notifikasi real-time jadwal, absensi, tagihan, dan kuota paket",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 2, "maxLength": 600 },
+        "type": { "type": "string", "enum": ["absensi", "evaluasi", "tagihan", "pembayaran", "paket_hampir_habis", "materi", "sistem"] },
+        "isRead": { "type": "boolean" },
+        "relatedId": { "type": "string", "maxLength": 128 },
+        "relatedCollection": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "title", "message", "type", "isRead", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Catatan audit aktivitas dan perubahan data penting",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "enum": ["owner", "guru", "orang_tua", "pending"] },
+        "action": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "entityType": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorName", "actorRole", "action", "entityType", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Akun pengguna dan peran RBAC" },
+    "/allowed_emails/{emailId}": { "schema": { "$ref": "#/entities/AllowedEmail" }, "description": "Daftar email terdaftar milik Guru dan Orang Tua yang dikelola Owner utama" },
+    "/students/{studentId}": { "schema": { "$ref": "#/entities/Student" }, "description": "Data induk siswa" },
+    "/parents/{parentId}": { "schema": { "$ref": "#/entities/Parent" }, "description": "Data orang tua/wali" },
+    "/teachers/{teacherId}": { "schema": { "$ref": "#/entities/Teacher" }, "description": "Data profil guru" },
+    "/student_parents/{linkId}": { "schema": { "$ref": "#/entities/StudentParentLink" }, "description": "Relasi siswa dan orang tua" },
+    "/teacher_students/{linkId}": { "schema": { "$ref": "#/entities/TeacherStudentLink" }, "description": "Relasi penugasan guru dan siswa" },
+    "/packages/{packageId}": { "schema": { "$ref": "#/entities/Package" }, "description": "Katalog paket belajar" },
+    "/enrollments/{enrollmentId}": { "schema": { "$ref": "#/entities/Enrollment" }, "description": "Pendaftaran paket dan sisa pertemuan" },
+    "/attendance/{attendanceId}": { "schema": { "$ref": "#/entities/Attendance" }, "description": "Catatan absensi per pertemuan" },
+    "/schedules/{scheduleId}": { "schema": { "$ref": "#/entities/Schedule" }, "description": "Jadwal belajar mingguan" },
+    "/learning_reports/{reportId}": { "schema": { "$ref": "#/entities/LearningReport" }, "description": "Laporan evaluasi perkembangan siswa" },
+    "/learning_materials/{materialId}": { "schema": { "$ref": "#/entities/LearningMaterial" }, "description": "Materi pembelajaran digital" },
+    "/invoices/{invoiceId}": { "schema": { "$ref": "#/entities/Invoice" }, "description": "Tagihan biaya les" },
+    "/payments/{paymentId}": { "schema": { "$ref": "#/entities/Payment" }, "description": "Bukti dan status konfirmasi pembayaran" },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "Notifikasi real-time pengguna" },
+    "/audit_logs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Riwayat audit aktivitas" }
+  }
+}

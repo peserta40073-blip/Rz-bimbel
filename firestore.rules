@@ -1,0 +1,809 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Security Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailId(id) {
+      return id is string && id.size() >= 5 && id.size() <= 180 && id.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email is string;
+    }
+
+    function authEmailLower() {
+      return request.auth.token.email.lower();
+    }
+
+    function isPrimaryOwner() {
+      return isVerified() && authEmailLower() == 'peserta.40073@ppg.belajar.id';
+    }
+
+    function hasAllowedEmailDoc() {
+      return isVerified() && exists(/databases/$(database)/documents/allowed_emails/$(authEmailLower()));
+    }
+
+    function allowedEmailDoc() {
+      return get(/databases/$(database)/documents/allowed_emails/$(authEmailLower())).data;
+    }
+
+    function isRegisteredActiveEmail() {
+      return hasAllowedEmailDoc() && allowedEmailDoc().status == 'aktif';
+    }
+
+    function hasUserDoc() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // Owner hanya boleh akun Owner utama — tidak dapat dibuat atau digandakan oleh pengguna lain.
+    function isOwner() {
+      return isPrimaryOwner();
+    }
+
+    function isGuru() {
+      return isRegisteredActiveEmail() &&
+        allowedEmailDoc().role == 'guru' &&
+        hasUserDoc() &&
+        userDoc().role == 'guru' &&
+        userDoc().status == 'aktif';
+    }
+
+    function isParent() {
+      return isRegisteredActiveEmail() &&
+        allowedEmailDoc().role == 'orang_tua' &&
+        hasUserDoc() &&
+        userDoc().role == 'orang_tua' &&
+        userDoc().status == 'aktif';
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptNum(data, key) {
+      return !(key in data) || data[key] is number;
+    }
+
+    function isBoundedStrList(val, maxLen) {
+      return val is list && val.size() <= maxLen && (val.size() == 0 || (val[0] is string && val[0].size() <= 128));
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'phone', 'role', 'status', 'teacherId', 'parentId', 'fcmToken', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isStr(data.email, 3, 180)
+        && isStr(data.displayName, 1, 120)
+        && isOptStr(data, 'photoURL', 500)
+        && isOptStr(data, 'phone', 32)
+        && data.role in ['owner', 'guru', 'orang_tua', 'pending']
+        && data.status in ['aktif', 'nonaktif']
+        && isOptStr(data, 'teacherId', 128)
+        && isOptStr(data, 'parentId', 128)
+        && isOptStr(data, 'fcmToken', 512)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAllowedEmail(data) {
+      return data.keys().hasAll(['email', 'displayName', 'role', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'displayName', 'role', 'status', 'phone', 'notes', 'linkedUid', 'linkedTeacherId', 'linkedParentId', 'accessResetCount', 'passwordResetRequestedAt', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidEmailId(data.email)
+        && isStr(data.displayName, 1, 120)
+        && data.role in ['guru', 'orang_tua']
+        && data.status in ['aktif', 'nonaktif']
+        && isOptStr(data, 'phone', 32)
+        && isOptStr(data, 'notes', 300)
+        && isOptStr(data, 'linkedUid', 128)
+        && isOptStr(data, 'linkedTeacherId', 128)
+        && isOptStr(data, 'linkedParentId', 128)
+        && isOptNum(data, 'accessResetCount')
+        && (!('passwordResetRequestedAt' in data) || data.passwordResetRequestedAt is timestamp)
+        && isStr(data.createdByUid, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudent(data) {
+      return data.keys().hasAll(['studentCode', 'fullName', 'grade', 'status', 'parentUids', 'teacherUids', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['studentCode', 'fullName', 'grade', 'school', 'birthDate', 'phone', 'address', 'photoUrl', 'storagePath', 'status', 'notes', 'parentUids', 'teacherUids', 'createdAt', 'updatedAt'])
+        && isStr(data.studentCode, 2, 32)
+        && isStr(data.fullName, 2, 120)
+        && isStr(data.grade, 1, 40)
+        && isOptStr(data, 'school', 120)
+        && isOptStr(data, 'birthDate', 20)
+        && isOptStr(data, 'phone', 32)
+        && isOptStr(data, 'address', 300)
+        && isOptStr(data, 'photoUrl', 600)
+        && isOptStr(data, 'storagePath', 300)
+        && data.status in ['aktif', 'nonaktif']
+        && isOptStr(data, 'notes', 1000)
+        && isBoundedStrList(data.parentUids, 5)
+        && isBoundedStrList(data.teacherUids, 10)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidParent(data) {
+      return data.keys().hasAll(['fullName', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['parentUid', 'fullName', 'email', 'phone', 'address', 'relation', 'status', 'createdAt', 'updatedAt'])
+        && isOptStr(data, 'parentUid', 128)
+        && isStr(data.fullName, 2, 120)
+        && isOptStr(data, 'email', 180)
+        && isOptStr(data, 'phone', 32)
+        && isOptStr(data, 'address', 300)
+        && isOptStr(data, 'relation', 40)
+        && data.status in ['aktif', 'nonaktif']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeacher(data) {
+      return data.keys().hasAll(['fullName', 'subjects', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['teacherUid', 'fullName', 'email', 'phone', 'subjects', 'education', 'status', 'createdAt', 'updatedAt'])
+        && isOptStr(data, 'teacherUid', 128)
+        && isStr(data.fullName, 2, 120)
+        && isOptStr(data, 'email', 180)
+        && isOptStr(data, 'phone', 32)
+        && isBoundedStrList(data.subjects, 10)
+        && isOptStr(data, 'education', 160)
+        && data.status in ['aktif', 'nonaktif']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudentParent(data) {
+      return data.keys().hasAll(['studentId', 'parentId', 'relationship', 'isPrimary', 'createdAt'])
+        && data.keys().hasOnly(['studentId', 'parentId', 'parentUid', 'studentName', 'parentName', 'relationship', 'isPrimary', 'createdAt'])
+        && isValidId(data.studentId)
+        && isValidId(data.parentId)
+        && isOptStr(data, 'parentUid', 128)
+        && isOptStr(data, 'studentName', 120)
+        && isOptStr(data, 'parentName', 120)
+        && isStr(data.relationship, 1, 40)
+        && data.isPrimary is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTeacherStudent(data) {
+      return data.keys().hasAll(['teacherId', 'studentId', 'subject', 'status', 'createdAt'])
+        && data.keys().hasOnly(['teacherId', 'teacherUid', 'studentId', 'teacherName', 'studentName', 'subject', 'status', 'createdAt'])
+        && isValidId(data.teacherId)
+        && isOptStr(data, 'teacherUid', 128)
+        && isValidId(data.studentId)
+        && isOptStr(data, 'teacherName', 120)
+        && isOptStr(data, 'studentName', 120)
+        && isStr(data.subject, 1, 80)
+        && data.status in ['aktif', 'nonaktif']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPackage(data) {
+      return data.keys().hasAll(['name', 'subject', 'level', 'totalSessions', 'price', 'durationMinutes', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'subject', 'level', 'totalSessions', 'price', 'durationMinutes', 'description', 'status', 'createdAt', 'updatedAt'])
+        && isStr(data.name, 2, 120)
+        && isStr(data.subject, 2, 80)
+        && isStr(data.level, 1, 60)
+        && data.totalSessions is int && data.totalSessions >= 1 && data.totalSessions <= 200
+        && data.price is number && data.price >= 0 && data.price <= 100000000
+        && data.durationMinutes is int && data.durationMinutes >= 15 && data.durationMinutes <= 480
+        && isOptStr(data, 'description', 600)
+        && data.status in ['aktif', 'nonaktif']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEnrollment(data) {
+      return data.keys().hasAll(['studentId', 'studentName', 'packageId', 'packageName', 'totalSessions', 'usedSessions', 'remainingSessions', 'price', 'paidAmount', 'paymentStatus', 'status', 'parentUids', 'teacherUids', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['studentId', 'studentName', 'packageId', 'packageName', 'subject', 'totalSessions', 'usedSessions', 'remainingSessions', 'price', 'paidAmount', 'paymentStatus', 'status', 'parentUids', 'teacherUids', 'startDate', 'createdAt', 'updatedAt'])
+        && isValidId(data.studentId)
+        && isStr(data.studentName, 1, 120)
+        && isValidId(data.packageId)
+        && isStr(data.packageName, 1, 120)
+        && isOptStr(data, 'subject', 80)
+        && data.totalSessions is int && data.totalSessions >= 1 && data.totalSessions <= 200
+        && data.usedSessions is int && data.usedSessions >= 0 && data.usedSessions <= 200
+        && data.remainingSessions is int && data.remainingSessions >= 0 && data.remainingSessions <= 200
+        && data.price is number && data.price >= 0 && data.price <= 100000000
+        && data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 100000000
+        && data.paymentStatus in ['belum_bayar', 'menunggu_konfirmasi', 'lunas']
+        && data.status in ['aktif', 'selesai', 'nonaktif']
+        && isBoundedStrList(data.parentUids, 5)
+        && isBoundedStrList(data.teacherUids, 10)
+        && isOptStr(data, 'startDate', 20)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAttendance(data) {
+      return data.keys().hasAll(['enrollmentId', 'studentId', 'studentName', 'teacherUid', 'teacherName', 'subject', 'sessionDate', 'status', 'deductsSession', 'parentUids', 'teacherUids', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['enrollmentId', 'studentId', 'studentName', 'teacherUid', 'teacherName', 'subject', 'sessionDate', 'status', 'topic', 'notes', 'deductsSession', 'parentUids', 'teacherUids', 'createdAt', 'updatedAt'])
+        && isValidId(data.enrollmentId)
+        && isValidId(data.studentId)
+        && isStr(data.studentName, 1, 120)
+        && isStr(data.teacherUid, 1, 128)
+        && isStr(data.teacherName, 1, 120)
+        && isStr(data.subject, 1, 80)
+        && isStr(data.sessionDate, 8, 20)
+        && data.status in ['hadir', 'izin', 'sakit', 'alpa']
+        && isOptStr(data, 'topic', 200)
+        && isOptStr(data, 'notes', 800)
+        && data.deductsSession is bool
+        && isBoundedStrList(data.parentUids, 5)
+        && isBoundedStrList(data.teacherUids, 10)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSchedule(data) {
+      return data.keys().hasAll(['studentId', 'studentName', 'teacherName', 'subject', 'dayOfWeek', 'startTime', 'endTime', 'status', 'parentUids', 'teacherUids', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['studentId', 'studentName', 'teacherUid', 'teacherName', 'subject', 'dayOfWeek', 'startTime', 'endTime', 'room', 'status', 'parentUids', 'teacherUids', 'createdAt', 'updatedAt'])
+        && isValidId(data.studentId)
+        && isStr(data.studentName, 1, 120)
+        && isOptStr(data, 'teacherUid', 128)
+        && isStr(data.teacherName, 1, 120)
+        && isStr(data.subject, 1, 80)
+        && data.dayOfWeek in ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu']
+        && isStr(data.startTime, 4, 10)
+        && isStr(data.endTime, 4, 10)
+        && isOptStr(data, 'room', 80)
+        && data.status in ['aktif', 'selesai', 'dibatalkan']
+        && isBoundedStrList(data.parentUids, 5)
+        && isBoundedStrList(data.teacherUids, 10)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLearningReport(data) {
+      return data.keys().hasAll(['studentId', 'studentName', 'teacherUid', 'teacherName', 'subject', 'sessionDate', 'topic', 'score', 'comprehension', 'parentUids', 'teacherUids', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['studentId', 'studentName', 'teacherUid', 'teacherName', 'subject', 'sessionDate', 'topic', 'score', 'comprehension', 'strengths', 'improvements', 'homework', 'parentUids', 'teacherUids', 'createdAt', 'updatedAt'])
+        && isValidId(data.studentId)
+        && isStr(data.studentName, 1, 120)
+        && isStr(data.teacherUid, 1, 128)
+        && isStr(data.teacherName, 1, 120)
+        && isStr(data.subject, 1, 80)
+        && isStr(data.sessionDate, 8, 20)
+        && isStr(data.topic, 2, 200)
+        && data.score is number && data.score >= 0 && data.score <= 100
+        && data.comprehension in ['sangat_baik', 'baik', 'perlu_bimbingan']
+        && isOptStr(data, 'strengths', 800)
+        && isOptStr(data, 'improvements', 800)
+        && isOptStr(data, 'homework', 500)
+        && isBoundedStrList(data.parentUids, 5)
+        && isBoundedStrList(data.teacherUids, 10)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMaterial(data) {
+      return data.keys().hasAll(['title', 'subject', 'uploaderUid', 'uploaderName', 'visibility', 'parentUids', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'description', 'subject', 'grade', 'fileUrl', 'storagePath', 'fileName', 'fileSize', 'fileType', 'uploaderUid', 'uploaderName', 'visibility', 'parentUids', 'status', 'createdAt', 'updatedAt'])
+        && isStr(data.title, 2, 160)
+        && isOptStr(data, 'description', 1000)
+        && isStr(data.subject, 1, 80)
+        && isOptStr(data, 'grade', 40)
+        && isOptStr(data, 'fileUrl', 800)
+        && isOptStr(data, 'storagePath', 400)
+        && isOptStr(data, 'fileName', 200)
+        && isOptNum(data, 'fileSize')
+        && isOptStr(data, 'fileType', 100)
+        && isStr(data.uploaderUid, 1, 128)
+        && isStr(data.uploaderName, 1, 120)
+        && data.visibility in ['semua', 'guru', 'tertentu']
+        && isBoundedStrList(data.parentUids, 20)
+        && data.status in ['aktif', 'nonaktif']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvoice(data) {
+      return data.keys().hasAll(['invoiceNumber', 'enrollmentId', 'studentId', 'studentName', 'packageName', 'amount', 'dueDate', 'status', 'parentUids', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['invoiceNumber', 'enrollmentId', 'studentId', 'studentName', 'packageName', 'amount', 'dueDate', 'status', 'notes', 'parentUids', 'createdAt', 'updatedAt'])
+        && isStr(data.invoiceNumber, 3, 40)
+        && isValidId(data.enrollmentId)
+        && isValidId(data.studentId)
+        && isStr(data.studentName, 1, 120)
+        && isStr(data.packageName, 1, 120)
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000000
+        && isStr(data.dueDate, 8, 20)
+        && data.status in ['belum_bayar', 'menunggu_konfirmasi', 'lunas', 'dibatalkan']
+        && isOptStr(data, 'notes', 500)
+        && isBoundedStrList(data.parentUids, 5)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll(['invoiceId', 'enrollmentId', 'studentId', 'studentName', 'amount', 'method', 'submittedByUid', 'submittedByName', 'status', 'parentUids', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['invoiceId', 'invoiceNumber', 'enrollmentId', 'studentId', 'studentName', 'amount', 'method', 'proofUrl', 'storagePath', 'proofFileName', 'referenceNote', 'submittedByUid', 'submittedByName', 'status', 'rejectionReason', 'confirmedByUid', 'parentUids', 'createdAt', 'updatedAt'])
+        && isValidId(data.invoiceId)
+        && isOptStr(data, 'invoiceNumber', 40)
+        && isValidId(data.enrollmentId)
+        && isValidId(data.studentId)
+        && isStr(data.studentName, 1, 120)
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000000
+        && data.method in ['transfer_bank', 'qris', 'tunai']
+        && isOptStr(data, 'proofUrl', 800)
+        && isOptStr(data, 'storagePath', 400)
+        && isOptStr(data, 'proofFileName', 200)
+        && isOptStr(data, 'referenceNote', 400)
+        && isStr(data.submittedByUid, 1, 128)
+        && isStr(data.submittedByName, 1, 120)
+        && data.status in ['menunggu_konfirmasi', 'dikonfirmasi', 'ditolak']
+        && isOptStr(data, 'rejectionReason', 300)
+        && isOptStr(data, 'confirmedByUid', 128)
+        && isBoundedStrList(data.parentUids, 5)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['recipientUid', 'title', 'message', 'type', 'isRead', 'createdAt'])
+        && data.keys().hasOnly(['recipientUid', 'title', 'message', 'type', 'isRead', 'relatedId', 'relatedCollection', 'createdAt'])
+        && isStr(data.recipientUid, 1, 128)
+        && isStr(data.title, 2, 160)
+        && isStr(data.message, 2, 600)
+        && data.type in ['absensi', 'evaluasi', 'tagihan', 'pembayaran', 'paket_hampir_habis', 'materi', 'sistem']
+        && data.isRead is bool
+        && isOptStr(data, 'relatedId', 128)
+        && isOptStr(data, 'relatedCollection', 60)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorName', 'actorRole', 'action', 'entityType', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'summary', 'createdAt'])
+        && isStr(data.actorUid, 1, 128)
+        && isStr(data.actorName, 1, 120)
+        && data.actorRole in ['owner', 'guru', 'orang_tua', 'pending']
+        && isStr(data.action, 2, 80)
+        && isStr(data.entityType, 2, 60)
+        && isOptStr(data, 'entityId', 128)
+        && isStr(data.summary, 2, 600)
+        && data.createdAt is timestamp;
+    }
+
+    // ---------- Collection Rules (17 Core Collections + Meta) ----------
+    match /allowed_emails/{emailId} {
+      allow get: if isValidEmailId(emailId) && (isOwner() || (isVerified() && authEmailLower() == emailId));
+      allow list: if isOwner();
+      allow create: if isValidEmailId(emailId) && isOwner() && isValidAllowedEmail(incoming())
+        && incoming().email == emailId
+        && emailId != 'peserta.40073@ppg.belajar.id'
+        && incoming().role in ['guru', 'orang_tua']
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidEmailId(emailId) && isVerified() && isValidAllowedEmail(incoming())
+        && incoming().email == existing().email
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().role in ['guru', 'orang_tua']
+        && (
+          isOwner() ||
+          (
+            authEmailLower() == emailId &&
+            existing().status == 'aktif' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['linkedUid', 'updatedAt']) &&
+            incoming().linkedUid == request.auth.uid &&
+            (!('linkedUid' in existing()) || existing().linkedUid == '' || existing().linkedUid == request.auth.uid)
+          )
+        );
+      allow delete: if isValidEmailId(emailId) && isOwner();
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner() || (isVerified() && request.auth.uid == userId));
+      allow list: if isOwner();
+      allow create: if isValidId(userId) && isVerified() && isValidUser(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isPrimaryOwner() &&
+            request.auth.uid == userId &&
+            incoming().email.lower() == 'peserta.40073@ppg.belajar.id' &&
+            incoming().role == 'owner' &&
+            incoming().status == 'aktif'
+          ) ||
+          (
+            request.auth.uid == userId &&
+            isRegisteredActiveEmail() &&
+            incoming().email.lower() == authEmailLower() &&
+            incoming().role == allowedEmailDoc().role &&
+            incoming().role in ['guru', 'orang_tua'] &&
+            incoming().status == 'aktif' &&
+            (!('teacherId' in incoming()) || incoming().teacherId == '' || (('linkedTeacherId' in allowedEmailDoc()) && incoming().teacherId == allowedEmailDoc().linkedTeacherId)) &&
+            (!('parentId' in incoming()) || incoming().parentId == '' || (('linkedParentId' in allowedEmailDoc()) && incoming().parentId == allowedEmailDoc().linkedParentId))
+          )
+        );
+      allow update: if isValidId(userId) && isVerified() && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isPrimaryOwner() &&
+            request.auth.uid == userId &&
+            incoming().role == 'owner' &&
+            incoming().status == 'aktif'
+          ) ||
+          (
+            isPrimaryOwner() &&
+            request.auth.uid != userId &&
+            incoming().role in ['guru', 'orang_tua', 'pending']
+          ) ||
+          (
+            request.auth.uid == userId &&
+            hasAllowedEmailDoc() &&
+            incoming().role == allowedEmailDoc().role &&
+            incoming().status == allowedEmailDoc().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'displayName', 'photoURL', 'phone', 'fcmToken', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isOwner() && userId != request.auth.uid;
+    }
+
+    match /students/{studentId} {
+      allow get: if isValidId(studentId) && (
+        isOwner() ||
+        (isGuru() && request.auth.uid in existing().teacherUids) ||
+        (isParent() && request.auth.uid in existing().parentUids)
+      );
+      allow list: if isOwner() ||
+        (isGuru() && request.auth.uid in resource.data.teacherUids) ||
+        (isParent() && request.auth.uid in resource.data.parentUids);
+      allow create: if isValidId(studentId) && isOwner() && isValidStudent(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(studentId) && isOwner() && isValidStudent(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(studentId) && isOwner();
+    }
+
+    match /parents/{parentId} {
+      allow get: if isValidId(parentId) && (
+        isOwner() ||
+        (isParent() && existing().parentUid == request.auth.uid)
+      );
+      allow list: if isOwner() || (isParent() && resource.data.parentUid == request.auth.uid);
+      allow create: if isValidId(parentId) && isOwner() && isValidParent(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(parentId) && isOwner() && isValidParent(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(parentId) && isOwner();
+    }
+
+    match /teachers/{teacherId} {
+      allow get: if isValidId(teacherId) && (
+        isOwner() ||
+        (isGuru() && existing().teacherUid == request.auth.uid)
+      );
+      allow list: if isOwner() || (isGuru() && resource.data.teacherUid == request.auth.uid);
+      allow create: if isValidId(teacherId) && isOwner() && isValidTeacher(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(teacherId) && isOwner() && isValidTeacher(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(teacherId) && isOwner();
+    }
+
+    match /student_parents/{linkId} {
+      allow get: if isValidId(linkId) && (
+        isOwner() ||
+        (isParent() && existing().parentUid == request.auth.uid)
+      );
+      allow list: if isOwner() || (isParent() && resource.data.parentUid == request.auth.uid);
+      allow create: if isValidId(linkId) && isOwner() && isValidStudentParent(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(linkId) && isOwner() && isValidStudentParent(incoming())
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(linkId) && isOwner();
+    }
+
+    match /teacher_students/{linkId} {
+      allow get: if isValidId(linkId) && (
+        isOwner() ||
+        (isGuru() && existing().teacherUid == request.auth.uid)
+      );
+      allow list: if isOwner() || (isGuru() && resource.data.teacherUid == request.auth.uid);
+      allow create: if isValidId(linkId) && isOwner() && isValidTeacherStudent(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(linkId) && isOwner() && isValidTeacherStudent(incoming())
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(linkId) && isOwner();
+    }
+
+    match /packages/{packageId} {
+      allow get: if isValidId(packageId) && isVerified() && (isOwner() || isGuru() || isParent());
+      allow list: if isVerified() && (isOwner() || isGuru() || isParent()) && resource.data.status in ['aktif', 'nonaktif'];
+      allow create: if isValidId(packageId) && isOwner() && isValidPackage(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(packageId) && isOwner() && isValidPackage(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(packageId) && isOwner();
+    }
+
+    match /enrollments/{enrollmentId} {
+      allow get: if isValidId(enrollmentId) && (
+        isOwner() ||
+        (isGuru() && request.auth.uid in existing().teacherUids) ||
+        (isParent() && request.auth.uid in existing().parentUids)
+      );
+      allow list: if isOwner() ||
+        (isGuru() && request.auth.uid in resource.data.teacherUids) ||
+        (isParent() && request.auth.uid in resource.data.parentUids);
+      allow create: if isValidId(enrollmentId) && isOwner() && isValidEnrollment(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/students/$(incoming().studentId))
+        && exists(/databases/$(database)/documents/packages/$(incoming().packageId));
+      allow update: if isValidId(enrollmentId) && isVerified() && isValidEnrollment(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isOwner() ||
+          (
+            isGuru() &&
+            request.auth.uid in existing().teacherUids &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['usedSessions', 'remainingSessions', 'status', 'updatedAt']) &&
+            incoming().usedSessions == existing().usedSessions + 1 &&
+            incoming().remainingSessions == existing().remainingSessions - 1 &&
+            incoming().remainingSessions >= 0
+          ) ||
+          (
+            isParent() &&
+            request.auth.uid in existing().parentUids &&
+            existing().paymentStatus == 'belum_bayar' &&
+            incoming().paymentStatus == 'menunggu_konfirmasi' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(enrollmentId) && isOwner();
+    }
+
+    match /attendance/{attendanceId} {
+      allow get: if isValidId(attendanceId) && (
+        isOwner() ||
+        (isGuru() && request.auth.uid in existing().teacherUids) ||
+        (isParent() && request.auth.uid in existing().parentUids)
+      );
+      allow list: if isOwner() ||
+        (isGuru() && request.auth.uid in resource.data.teacherUids) ||
+        (isParent() && request.auth.uid in resource.data.parentUids);
+      allow create: if isValidId(attendanceId) && isVerified() && isValidAttendance(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isOwner() ||
+          (
+            isGuru() &&
+            incoming().teacherUid == request.auth.uid &&
+            request.auth.uid in get(/databases/$(database)/documents/enrollments/$(incoming().enrollmentId)).data.teacherUids
+          )
+        );
+      allow update: if isValidId(attendanceId) && isVerified() && isValidAttendance(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isOwner() ||
+          (
+            isGuru() &&
+            existing().teacherUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['topic', 'notes', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(attendanceId) && isOwner();
+    }
+
+    match /schedules/{scheduleId} {
+      allow get: if isValidId(scheduleId) && (
+        isOwner() ||
+        (isGuru() && request.auth.uid in existing().teacherUids) ||
+        (isParent() && request.auth.uid in existing().parentUids)
+      );
+      allow list: if isOwner() ||
+        (isGuru() && request.auth.uid in resource.data.teacherUids) ||
+        (isParent() && request.auth.uid in resource.data.parentUids);
+      allow create: if isValidId(scheduleId) && isOwner() && isValidSchedule(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(scheduleId) && isOwner() && isValidSchedule(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(scheduleId) && isOwner();
+    }
+
+    match /learning_reports/{reportId} {
+      allow get: if isValidId(reportId) && (
+        isOwner() ||
+        (isGuru() && request.auth.uid in existing().teacherUids) ||
+        (isParent() && request.auth.uid in existing().parentUids)
+      );
+      allow list: if isOwner() ||
+        (isGuru() && request.auth.uid in resource.data.teacherUids) ||
+        (isParent() && request.auth.uid in resource.data.parentUids);
+      allow create: if isValidId(reportId) && isVerified() && isValidLearningReport(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isOwner() ||
+          (
+            isGuru() &&
+            incoming().teacherUid == request.auth.uid &&
+            request.auth.uid in get(/databases/$(database)/documents/students/$(incoming().studentId)).data.teacherUids
+          )
+        );
+      allow update: if isValidId(reportId) && isVerified() && isValidLearningReport(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isOwner() ||
+          (
+            isGuru() &&
+            existing().teacherUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['topic', 'score', 'comprehension', 'strengths', 'improvements', 'homework', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(reportId) && isOwner();
+    }
+
+    match /learning_materials/{materialId} {
+      allow get: if isValidId(materialId) && isVerified() && (
+        isOwner() ||
+        (isGuru() && existing().visibility in ['semua', 'guru']) ||
+        (isParent() && existing().visibility == 'semua') ||
+        (isParent() && existing().visibility == 'tertentu' && request.auth.uid in existing().parentUids)
+      );
+      allow list: if isOwner() ||
+        (isGuru() && resource.data.visibility in ['semua', 'guru']) ||
+        (isParent() && resource.data.visibility == 'semua') ||
+        (isParent() && resource.data.visibility == 'tertentu' && request.auth.uid in resource.data.parentUids);
+      allow create: if isValidId(materialId) && isVerified() && isValidMaterial(incoming())
+        && incoming().uploaderUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isOwner() || isGuru());
+      allow update: if isValidId(materialId) && isVerified() && isValidMaterial(incoming())
+        && incoming().uploaderUid == existing().uploaderUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isOwner() ||
+          (
+            isGuru() &&
+            existing().uploaderUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'subject', 'grade', 'fileUrl', 'storagePath', 'fileName', 'fileSize', 'fileType', 'visibility', 'parentUids', 'status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(materialId) && isOwner();
+    }
+
+    match /invoices/{invoiceId} {
+      allow get: if isValidId(invoiceId) && (
+        isOwner() ||
+        (isParent() && request.auth.uid in existing().parentUids)
+      );
+      allow list: if isOwner() || (isParent() && request.auth.uid in resource.data.parentUids);
+      allow create: if isValidId(invoiceId) && isOwner() && isValidInvoice(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(invoiceId) && isVerified() && isValidInvoice(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isOwner() ||
+          (
+            isParent() &&
+            request.auth.uid in existing().parentUids &&
+            existing().status == 'belum_bayar' &&
+            incoming().status == 'menunggu_konfirmasi' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(invoiceId) && isOwner();
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && (
+        isOwner() ||
+        (isParent() && request.auth.uid in existing().parentUids)
+      );
+      allow list: if isOwner() || (isParent() && request.auth.uid in resource.data.parentUids);
+      allow create: if isValidId(paymentId) && isVerified() && isValidPayment(incoming())
+        && incoming().submittedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isOwner() ||
+          (
+            isParent() &&
+            incoming().status == 'menunggu_konfirmasi' &&
+            request.auth.uid in get(/databases/$(database)/documents/invoices/$(incoming().invoiceId)).data.parentUids
+          )
+        );
+      allow update: if isValidId(paymentId) && isOwner() && isValidPayment(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(paymentId) && isOwner();
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && (
+        isOwner() ||
+        (isVerified() && existing().recipientUid == request.auth.uid)
+      );
+      allow list: if isOwner() || (isVerified() && resource.data.recipientUid == request.auth.uid);
+      allow create: if isValidId(notificationId) && isVerified() && isValidNotification(incoming())
+        && incoming().createdAt == request.time
+        && (isOwner() || isGuru() || isParent());
+      allow update: if isValidId(notificationId) && isVerified() && isValidNotification(incoming())
+        && incoming().recipientUid == existing().recipientUid
+        && incoming().createdAt == existing().createdAt
+        && (
+          isOwner() ||
+          (existing().recipientUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']))
+        );
+      allow delete: if isValidId(notificationId) && (
+        isOwner() ||
+        (isVerified() && existing().recipientUid == request.auth.uid)
+      );
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isOwner();
+      allow list: if isOwner();
+      allow create: if isValidId(logId) && isVerified() && isValidAuditLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          (isOwner() && incoming().actorRole == 'owner') ||
+          (isGuru() && incoming().actorRole == 'guru') ||
+          (isParent() && incoming().actorRole == 'orang_tua')
+        );
+      allow update: if false;
+      allow delete: if isValidId(logId) && isOwner();
+    }
+
+    match /meta/{docId} {
+      allow read, write: if isValidId(docId) && isOwner();
+    }
+  }
+}
